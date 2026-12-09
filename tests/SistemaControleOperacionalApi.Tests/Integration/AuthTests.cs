@@ -112,13 +112,41 @@ public sealed class AuthTests : IntegrationTest
     }
 
     [Theory]
-    [InlineData("SenhaIncorreta", HttpStatusCode.Unauthorized)]
+    [InlineData("SenhaIncorreta", HttpStatusCode.BadRequest)]
     [InlineData("SenhaTeste123!", HttpStatusCode.OK)]
     public async Task Exclusao_da_conta_exige_senha(string password, HttpStatusCode expected)
     {
         await LoginAsync();
         (await Client.PostAsJsonAsync("/api/usuarios/me/excluir", new { senha = password })).StatusCode.Should().Be(expected);
         await Factory.WithDatabaseAsync(async db => (await db.Usuarios.CountAsync()).Should().Be(expected == HttpStatusCode.OK ? 0 : 1));
+    }
+
+    [Fact]
+    public async Task Exclusao_remove_dados_do_usuario_e_invalida_token_sem_afetar_outra_conta()
+    {
+        var outroId = await LoginAsync("outro@example.test");
+        var id = await LoginAsync();
+        await Factory.WithDatabaseAsync(async db =>
+        {
+            db.Tarefas.AddRange(new Models.Tarefa { UsuarioId = id, Titulo = "Minha" }, new Models.Tarefa { UsuarioId = outroId, Titulo = "Outra" });
+            db.PomodoroEventos.AddRange(new Models.PomodoroEvento { UsuarioId = id }, new Models.PomodoroEvento { UsuarioId = outroId });
+            await db.SaveChangesAsync();
+        });
+        (await Client.PostAsJsonAsync("/api/usuarios/me/excluir", new { senha = "incorreta" })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        await Factory.WithDatabaseAsync(async db =>
+        {
+            (await db.Tarefas.CountAsync()).Should().Be(2);
+            (await db.PomodoroEventos.CountAsync()).Should().Be(2);
+        });
+        (await Client.PostAsJsonAsync("/api/usuarios/me/excluir", new { senha = Password })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Client.GetAsync("/api/tarefas")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await Client.PostAsJsonAsync("/api/tarefas", new { titulo = "Nao autorizada" })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await Factory.WithDatabaseAsync(async db =>
+        {
+            (await db.Usuarios.SingleAsync()).Id.Should().Be(outroId);
+            (await db.Tarefas.SingleAsync()).UsuarioId.Should().Be(outroId);
+            (await db.PomodoroEventos.SingleAsync()).UsuarioId.Should().Be(outroId);
+        });
     }
 
     [Theory]

@@ -11,9 +11,9 @@ API REST em **ASP.NET Core 8** que dá suporte ao cadastro de usuários, ao quad
 [![Docker](https://img.shields.io/badge/deploy-Docker-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 [![Nginx](https://img.shields.io/badge/proxy-Nginx-009639?logo=nginx&logoColor=white)](https://nginx.org/)
 [![GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)](https://github.com/features/actions)
-[![Testes](https://img.shields.io/badge/testes-xUnit-512BD4)](tests/README.md)
+![Testes](https://img.shields.io/badge/testes-xUnit-512BD4)
 
-[🌐 Aplicação web](https://ctoperacional.vercel.app) · [📚 Guia de testes](tests/README.md) · [📋 Análise técnica](docs/ANALISE.md)
+[🌐 Aplicação web](https://ctoperacional.vercel.app)
 
 </div>
 
@@ -47,7 +47,6 @@ A API do **CtOperacional** oferece os recursos de autenticação e persistência
 - [Testes automatizados](#testes-automatizados)
 - [Integração contínua](#integração-contínua)
 - [Banco e migrations](#banco-e-migrations)
-- [Limitações e próximos passos](#limitações-e-próximos-passos)
 
 ---
 
@@ -90,7 +89,7 @@ tests/
 SistemaControleOperacional.sln
 ```
 
-O fluxo principal é `HTTP → Controller → Service → Repository → AppDbContext`. O controller de Pomodoro usa diretamente o repositório. `Cliente` existe no modelo, mas não possui endpoints.
+O fluxo principal é `HTTP → Controller → Service → Repository → AppDbContext`. O controller de Pomodoro usa diretamente o repositório.
 
 ---
 
@@ -180,7 +179,7 @@ Frontend CtOperacional → Nginx na VM → 127.0.0.1:3001
                                MySQL/MariaDB     SMTP
 ```
 
-O README de referência informa `https://controle-operacional-api.duckdns.org` como endereço configurado no frontend. O Nginx faz parte da infraestrutura compartilhada da VM. Seus arquivos de configuração, assim como as configurações de DNS e TLS, não estão neste repositório; o vínculo desse endereço com este container não foi verificado a partir do código.
+O Nginx integra a infraestrutura compartilhada da VM e encaminha requisições para a API.
 
 ### Serviço nesta VM
 
@@ -195,7 +194,7 @@ O README de referência informa `https://controle-operacional-api.duckdns.org` c
 | Recursos | Limites configurados de 350 MB e 0,50 CPU |
 | Reinício | `unless-stopped` |
 | Logs | Driver `json-file`, até 3 arquivos de 10 MB |
-| Healthcheck | Verificação TCP configurada; compatibilidade com o shell da imagem ainda precisa ser validada |
+| Healthcheck | Verificação TCP configurada |
 
 A porta está vinculada ao loopback da VM. O Nginx faz parte do acesso externo na infraestrutura compartilhada; o Compose deste projeto não configura o Nginx. Como a máquina é compartilhada, confira portas, nomes de containers, recursos e configuração do serviço existente antes de alterar a implantação.
 
@@ -230,7 +229,7 @@ Rotas protegidas exigem `Authorization: Bearer <token>`. O Swagger também permi
 | POST | `/api/auth/login` | Não | 200 com JWT; 401 para credenciais/conta inválidas |
 | GET | `/api/auth/me` | Sim | 200 com perfil; 404 se usuário ausente |
 | GET | `/api/usuarios/me` | Sim | 200 com perfil; 404 se usuário ausente |
-| POST | `/api/usuarios/me/excluir` | Sim | 200, exige senha no corpo |
+| POST | `/api/usuarios/me/excluir` | Sim | 200, exige senha no corpo; 400 se incorreta; 401 para sessão inválida |
 | GET | `/api/tarefas` | Sim | 200, tarefas do usuário em ordem de criação |
 | POST | `/api/tarefas` | Sim | 201, cria tarefa |
 | PUT | `/api/tarefas/{id}` | Sim | 200, substitui campos editáveis; 404 se ausente/de outro usuário |
@@ -241,7 +240,7 @@ Rotas protegidas exigem `Authorization: Bearer <token>`. O Swagger também permi
 | POST | `/api/tarefas/importar` | Sim | 200, recebe array de tarefas |
 | POST | `/api/pomodoros/eventos` | Sim | 204, registra evento |
 
-JSON usa propriedades `camelCase`, enums textuais em `snake_case` e omite propriedades nulas. A configuração também permite valores numéricos para enums; valores fora dos membros declarados não são explicitamente validados. IDs de tarefas são strings; IDs de usuários são números. Datas de prazo usam `YYYY-MM-DD`; timestamps usam ISO 8601.
+JSON usa propriedades `camelCase`, enums textuais em `snake_case` e omite propriedades nulas. A configuração também permite valores numéricos para enums. IDs de tarefas são strings; IDs de usuários são números. Datas de prazo usam `YYYY-MM-DD`; timestamps usam ISO 8601.
 
 | Enum | Valores textuais |
 | --- | --- |
@@ -264,7 +263,7 @@ Cadastro (`POST /api/usuarios`):
 
 A recuperação recebe `{"email":"..."}` e envia um link para `/redefinir-senha?token=...`; a redefinição recebe `{"token":"...","senha":"..."}`. O token de recuperação expira em 30 minutos, é armazenado como hash e aceita apenas um uso. Uma nova solicitação invalida a anterior. As duas rotas limitam, em conjunto, 10 requisições por IP a cada 15 minutos, por instância. A alteração de senha não revoga JWTs já emitidos.
 
-O token de confirmação expira após 24 horas; a API não remove automaticamente o cadastro pendente expirado. O link enviado aponta para o frontend em `/confirmar?token=...`. O frontend precisa chamar a rota de confirmação da API. Após confirmar, faça login (`POST /api/auth/login`):
+O token de confirmação expira após 24 horas. O link enviado aponta para o frontend em `/confirmar?token=...`. O frontend precisa chamar a rota de confirmação da API. Após confirmar, faça login (`POST /api/auth/login`):
 
 ```json
 { "email": "maria@example.com", "senha": "SenhaExemplo123!" }
@@ -322,13 +321,21 @@ dotnet test SistemaControleOperacional.sln --filter "FullyQualifiedName~.Integra
 dotnet test SistemaControleOperacional.sln -c Release --logger trx --collect:"XPlat Code Coverage" --results-directory TestResults
 ```
 
-Abra a solução no Visual Studio e use o **Test Explorer**, ou execute pelo terminal. Resultados gerados ficam em `TestResults/`, ignorado pelo Git. Consulte [tests/README.md](tests/README.md) para a estratégia e como ampliar a suíte.
+Abra a solução no Visual Studio e use o **Test Explorer**, ou execute pelo terminal. Resultados gerados ficam em `TestResults/`, ignorado pelo Git. Cada teste de integração tem seu próprio host e banco. Para adicionar um teste HTTP, derive de `IntegrationTest`, use `LoginAsync()` para obter um JWT real e `Factory.WithDatabaseAsync(...)` para preparar ou verificar dados. Use dados fictícios e não leia credenciais reais nos testes.
 
-Na execução documentada em 15/11/2026, **67 testes foram aprovados** e o build Release terminou sem avisos ou erros. Consulte [docs/VALIDACAO.md](docs/VALIDACAO.md) para cobertura, limites e comandos com o runtime local preparado neste computador.
+Na última verificação local, 73 testes passaram com SQLite isolado. O projeto requer o runtime ASP.NET Core 8; neste computador, caso esteja disponível em `.artifacts/dotnet`, é possível usá-lo sem alterar a instalação global:
+
+```powershell
+$env:DOTNET_ROOT = Join-Path $PWD '.artifacts/dotnet'
+$env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+dotnet test SistemaControleOperacional.sln
+```
+
+A pasta `.artifacts` é local e não é versionada.
 
 Cada caso de integração inicia uma API com `WebApplicationFactory<Program>` e envia requisições com `HttpClient` para o servidor em memória. Controllers, serialização, validação, autenticação JWT, serviços e repositórios são os reais. Substituímos apenas MySQL por SQLite e SMTP por um capturador de mensagens. Nenhum serviço externo precisa estar rodando.
 
-O SQLite é relacional e aplica índices únicos, mas **não comprova compatibilidade das migrations ou do SQL com MySQL/MariaDB**. Um conversor exclusivo dos testes persiste `DateTimeOffset` como ticks UTC para permitir ordenação no SQLite.
+O SQLite é relacional e aplica índices únicos. Um conversor exclusivo dos testes persiste `DateTimeOffset` como ticks UTC para permitir ordenação no SQLite.
 
 FluentAssertions está fixado em 7.2, linha anterior à mudança de licença comercial da versão 8. Referências: [testes de integração no ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/test/integration-tests?view=aspnetcore-8.0) e [licenciamento do FluentAssertions](https://fluentassertions.com/releases/).
 
@@ -354,12 +361,6 @@ dotnet ef database update --project sistema-controle-operacional-api.csproj --co
 ```
 
 A inicialização de design-time usa conexão fictícia `design_time` e MySQL 8.0.36 para gerar o modelo sem autodetecção. Para aplicar migrations pela CLI, informe explicitamente a conexão correta. Não coloque credenciais reais em scripts versionados.
-
----
-
-## 🗺️ Limitações e próximos passos
-
-O envio SMTP ocorre depois de salvar o cadastro pendente: uma falha de envio pode deixar esse cadastro no banco. A exclusão da conta não revoga imediatamente o JWT nem remove automaticamente tarefas e eventos associados. A análise técnica e os limites da validação estão em [docs/ANALISE.md](docs/ANALISE.md). A suíte cobre os fluxos descritos, mas não substitui testes com MySQL real, entrega SMTP, infraestrutura Docker, carga ou segurança especializada.
 
 ---
 

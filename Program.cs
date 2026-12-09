@@ -114,6 +114,17 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(o =>
     {
+        o.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var id = context.Principal?.FindFirst("id")?.Value;
+                if (!long.TryParse(id, out var usuarioId) ||
+                    !await context.HttpContext.RequestServices.GetRequiredService<AppDbContext>()
+                        .Usuarios.AsNoTracking().AnyAsync(u => u.Id == usuarioId && u.Ativo))
+                    context.Fail("Conta inexistente ou inativa.");
+            }
+        };
         o.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
